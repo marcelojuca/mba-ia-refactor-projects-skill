@@ -1,34 +1,26 @@
-"""Repositório de pedidos: criação atômica e listagem sem N+1."""
 from collections import defaultdict
-from typing import Optional
-
-from .database import Database
 
 STATUS_PENDENTE = "pendente"
 STATUS_APROVADO = "aprovado"
-STATUS_ENVIADO = "enviado"
-STATUS_ENTREGUE = "entregue"
 STATUS_CANCELADO = "cancelado"
-STATUS_VALIDOS = (STATUS_PENDENTE, STATUS_APROVADO, STATUS_ENVIADO, STATUS_ENTREGUE, STATUS_CANCELADO)
-
-PRODUTO_DESCONHECIDO = "Desconhecido"
+STATUS_VALIDOS = (STATUS_PENDENTE, STATUS_APROVADO, "enviado", "entregue", STATUS_CANCELADO)
 
 
-class EstoqueInsuficienteError(Exception):
-    def __init__(self, produto_id: int):
-        super().__init__(f"Estoque insuficiente para o produto {produto_id}")
+class EstoqueInsuficiente(Exception):
+    def __init__(self, produto_id):
+        super().__init__(produto_id)
         self.produto_id = produto_id
 
 
 class PedidoModel:
-    def __init__(self, db: Database):
+    def __init__(self, db):
         self.db = db
 
-    def criar(self, usuario_id: int, total: float, itens: list) -> int:
-        """Cria pedido, itens e baixa de estoque em uma única transação.
+    def criar(self, usuario_id, itens, total):
+        """Creates the order, its items and the stock decrement in ONE transaction.
 
-        `itens` é uma lista de dicts com produto_id, quantidade e preco_unitario.
-        Lança EstoqueInsuficienteError (com rollback) se a baixa condicional falhar.
+        `itens` = [{"produto_id", "quantidade", "preco_unitario"}]. Raises EstoqueInsuficiente
+        (and rolls everything back) when a conditional decrement does not match a row.
         """
         conn = self.db.connection()
         with conn:
@@ -41,34 +33,25 @@ class PedidoModel:
                     "INSERT INTO itens_pedido (pedido_id, produto_id, quantidade, preco_unitario) VALUES (?, ?, ?, ?)",
                     (pedido_id, item["produto_id"], item["quantidade"], item["preco_unitario"]),
                 )
-                atualizado = conn.execute(
-                    "UPDATE produtos SET estoque = estoque - ? WHERE id = ? AND estoque >= ?",
+                atualizados = conn.execute(
+                    "UPDATE produtos SET estoque = estoque - ? WHERE id = ? AND ativo = 1 AND estoque >= ?",
                     (item["quantidade"], item["produto_id"], item["quantidade"]),
                 ).rowcount
-                if atualizado == 0:
-                    raise EstoqueInsuficienteError(item["produto_id"])
+                if atualizados == 0:
+                    raise EstoqueInsuficiente(item["produto_id"])
         return pedido_id
 
-    def _listar(self, usuario_id: Optional[int] = None) -> list:
+    def listar(self, usuario_id=None):
+        """History read: 2 queries total; items join the product regardless of `ativo`."""
         conn = self.db.connection()
         filtro, params = ("WHERE usuario_id = ?", (usuario_id,)) if usuario_id is not None else ("", ())
         pedidos = conn.execute(f"SELECT * FROM pedidos {filtro} ORDER BY id", params).fetchall()
-        if not pedidos:
-            return []
-
-        ids = [pedido["id"] for pedido in pedidos]
-        placeholders = ", ".join("?" for _ in ids)
         itens = conn.execute(
-            f"""
-            SELECT i.pedido_id, i.produto_id, i.quantidade, i.preco_unitario,
-                   COALESCE(p.nome, ?) AS produto_nome
-            FROM itens_pedido i LEFT JOIN produtos p ON p.id = i.produto_id
-            WHERE i.pedido_id IN ({placeholders})
-            ORDER BY i.id
-            """,
-            (PRODUTO_DESCONHECIDO, *ids),
+            "SELECT ip.pedido_id, ip.produto_id, p.nome AS produto_nome, ip.quantidade, ip.preco_unitario "
+            "FROM itens_pedido ip JOIN produtos p ON p.id = ip.produto_id "
+            f"WHERE ip.pedido_id IN (SELECT id FROM pedidos {filtro}) ORDER BY ip.id",
+            params,
         ).fetchall()
-
         itens_por_pedido = defaultdict(list)
         for item in itens:
             itens_por_pedido[item["pedido_id"]].append({
@@ -77,7 +60,6 @@ class PedidoModel:
                 "quantidade": item["quantidade"],
                 "preco_unitario": item["preco_unitario"],
             })
-
         return [
             {
                 "id": pedido["id"],
@@ -90,19 +72,7 @@ class PedidoModel:
             for pedido in pedidos
         ]
 
-    def listar_todos(self) -> list:
-        return self._listar()
-
-    def listar_por_usuario(self, usuario_id: int) -> list:
-        return self._listar(usuario_id)
-
-    def existe(self, pedido_id: int) -> bool:
-        return self.db.connection().execute("SELECT 1 FROM pedidos WHERE id = ?", (pedido_id,)).fetchone() is not None
-
-    def atualizar_status(self, pedido_id: int, status: str) -> None:
+    def atualizar_status(self, pedido_id, status):
         conn = self.db.connection()
         with conn:
-            conn.execute("UPDATE pedidos SET status = ? WHERE id = ?", (status, pedido_id))
-
-    def contar(self) -> int:
-        return self.db.connection().execute("SELECT COUNT(*) FROM pedidos").fetchone()[0]
+            return conn.execute("UPDATE pedidos SET status = ? WHERE id = ?", (status, pedido_id)).rowcount

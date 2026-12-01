@@ -46,6 +46,8 @@ Also send the security probes that motivated CRITICAL findings and confirm they 
 - Secrets: `/health` (or equivalent) no longer returns secret/config values.
 - Authorization: for **every** operation listed in the AP-04 Recommendation of the report, run the matrix: anonymous → 401 (403 for a static admin-token guard), authenticated non-privileged → 403 (apps with users; for owner-or-admin guards, a *different* non-admin user), the account owner → baseline status (owner-or-admin guards), admin → the baseline status/body. For apps with login, also replay the account-takeover chain (change another user's — the admin's — password/email without being them or an admin, then log in with it): it must fail at the update. Obtain tokens through the app's own login (seed users) or the configured admin token. A guarded operation missing from the matrix, or answering 2xx anonymously, fails the validation.
 
+- Referential integrity: for **every** delete route named in the AP-10 Recommendation, run the T-11B check from the playbook (reference the record from a history row, delete it, read the history: real name, never a `"Desconhecido"`/`"Unknown"`/`null` placeholder; catalog read → 404/absent; new write with it → rejected; second delete → 404 — or 409 + row still present for the refuse-while-referenced strategy). Record it as a table: `DELETE /path | strategy | history read | catalog read | new write | 2nd delete`.
+
 For baseline comparison, replay guarded operations **with authorized credentials**. The happy-path contract must still match the baseline for an authorized caller.
 
 Present the comparison as a table: `METHOD PATH | before | after | result`.

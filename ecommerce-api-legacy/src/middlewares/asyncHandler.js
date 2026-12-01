@@ -1,2 +1,6 @@
-// Encaminha rejeições de handlers async para o errorHandler (Express 4 não faz isso sozinho).
-module.exports = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+/** Forwards rejected promises from async route handlers to the error middleware. */
+const asyncHandler = (handler) => (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+};
+
+module.exports = { asyncHandler };

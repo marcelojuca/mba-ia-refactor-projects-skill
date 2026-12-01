@@ -1,45 +1,41 @@
-const { ValidationError } = require('./errors');
+const { BadRequestError, NotFoundError } = require('./errors');
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CARD_NUMBER_PATTERN = /^\d+$/;
-const CARD_SEPARATORS = /[\s-]/g;
+const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !== '';
 
-function requireText(value) {
-    if (typeof value !== 'string' || value.trim() === '') throw new ValidationError();
-    return value.trim();
+function toPositiveInteger(value) {
+    if (typeof value === 'number') return Number.isInteger(value) && value > 0 ? value : null;
+    if (typeof value === 'string' && /^\d+$/.test(value)) {
+        const parsed = Number(value);
+        return parsed > 0 ? parsed : null;
+    }
+    return null;
 }
 
-function requirePositiveInteger(value) {
-    const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-    if (!Number.isInteger(number) || number <= 0) throw new ValidationError();
-    return number;
-}
+/** Validates the public checkout payload (`usr`, `eml`, `pwd`, `c_id`, `card`). */
+function validateCheckout(body) {
+    const { usr, eml, pwd, c_id: rawCourseId, card } = body ?? {};
+    const courseId = toPositiveInteger(rawCourseId);
 
-function requireEmail(value) {
-    const email = requireText(value);
-    if (!EMAIL_PATTERN.test(email)) throw new ValidationError();
-    return email;
-}
+    const valid = isNonEmptyString(usr)
+        && isNonEmptyString(eml)
+        && isNonEmptyString(card)
+        && courseId !== null
+        && (pwd === undefined || pwd === null || typeof pwd === 'string');
+    if (!valid) throw new BadRequestError('Bad Request');
 
-function requireCardNumber(value) {
-    const cardNumber = requireText(value).replace(CARD_SEPARATORS, '');
-    if (!CARD_NUMBER_PATTERN.test(cardNumber)) throw new ValidationError();
-    return cardNumber;
-}
-
-function optionalText(value) {
-    if (value === undefined || value === null || value === '') return null;
-    return requireText(value);
-}
-
-function validateCheckoutInput({ name, email, password, courseId, cardNumber }) {
     return {
-        name: requireText(name),
-        email: requireEmail(email),
-        password: optionalText(password),
-        courseId: requirePositiveInteger(courseId),
-        cardNumber: requireCardNumber(cardNumber),
+        name: usr,
+        email: eml,
+        password: pwd || null,
+        courseId,
+        cardNumber: card,
     };
 }
 
-module.exports = { validateCheckoutInput, requirePositiveInteger };
+function parseUserId(rawId) {
+    const id = toPositiveInteger(rawId);
+    if (id === null) throw new NotFoundError('Usuário não encontrado');
+    return id;
+}
+
+module.exports = { validateCheckout, parseUserId };

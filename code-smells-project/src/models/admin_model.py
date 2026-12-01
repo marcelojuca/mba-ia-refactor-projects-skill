@@ -1,29 +1,27 @@
-"""Operações administrativas sobre o banco."""
 import sqlite3
 
-from .database import Database
 
-_TABELAS_RESET = ("itens_pedido", "pedidos", "produtos", "usuarios")
-
-
-class ConsultaInvalidaError(Exception):
+class ConsultaInvalida(Exception):
     pass
 
 
 class AdminModel:
-    def __init__(self, db: Database):
+    def __init__(self, db):
         self.db = db
 
-    def resetar(self) -> None:
+    def resetar(self):
+        """Wipes every table in one transaction (children first)."""
         conn = self.db.connection()
         with conn:
-            for tabela in _TABELAS_RESET:
-                conn.execute(f"DELETE FROM {tabela}")  # nomes de tabela são constantes internas
+            for tabela in ("itens_pedido", "pedidos", "produtos", "usuarios"):
+                conn.execute(f"DELETE FROM {tabela}")  # fixed table names, no user input
 
-    def consultar_somente_leitura(self, sql: str) -> list:
-        """Executa uma única instrução em conexão com PRAGMA query_only (escritas são rejeitadas)."""
-        with self.db.read_only_connection() as conn:
-            try:
-                return [dict(row) for row in conn.execute(sql).fetchall()]
-            except (sqlite3.Error, sqlite3.Warning) as erro:
-                raise ConsultaInvalidaError(str(erro)) from erro
+    def consultar_somente_leitura(self, sql):
+        """Runs a single SELECT on a read-only connection (mode=ro + query_only)."""
+        conn = self.db.connect_readonly()
+        try:
+            return [dict(row) for row in conn.execute(sql).fetchall()]
+        except sqlite3.Error as exc:
+            raise ConsultaInvalida(str(exc)) from exc
+        finally:
+            conn.close()

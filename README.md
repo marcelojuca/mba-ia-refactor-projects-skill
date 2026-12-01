@@ -22,8 +22,8 @@ Este repositório contém:
 
 | Projeto | Stack | Domínio | Achados na auditoria | Endpoints preservados |
 |---|---|---|---|---|
-| `code-smells-project` | Python 3 + Flask 3.1.1 + sqlite3 | E-commerce (produtos, usuários, pedidos) | 22 (6 C · 5 H · 6 M · 5 L) | 19/19 |
-| `ecommerce-api-legacy` | Node.js + Express 4 + sqlite3 | LMS com checkout (cursos, matrículas, pagamentos) | 20 (5 C · 6 H · 5 M · 4 L) | 3/3 |
+| `code-smells-project` | Python 3 + Flask 3.1.1 + sqlite3 | E-commerce (produtos, usuários, pedidos) | 21 (6 C · 5 H · 5 M · 5 L) | 19/19 |
+| `ecommerce-api-legacy` | Node.js + Express 4 + sqlite3 | LMS com checkout (cursos, matrículas, pagamentos) | 19 (5 C · 6 H · 4 M · 4 L) | 3/3 |
 | `task-manager-api` | Python 3 + Flask 3.0 + Flask-SQLAlchemy | Task Manager (tasks, usuários, categorias) | 18 (4 C · 3 H · 6 M · 5 L) | 22/22 |
 
 ---
@@ -203,6 +203,7 @@ O **playbook** tem 17 transformações (T-01 a T-17), todas com código **antes/
 | 6 | **Execução headless.** Rodei a skill de verdade via `claude -p` (ver seção D). Uma regra `Write(path)` em `--allowedTools` não cobre escrita de arquivo (precisa ser `Edit(path)`) | Uso de `--permission-mode acceptEdits` + allowlist de comandos Bash; a confirmação da Fase 2 é dada com `claude -p -c "y"` |
 | 7 | **Skill atualizada no meio de uma sessão.** A sessão continuada do P3 tinha carregado o `SKILL.md` antigo | A resposta de confirmação pediu para reler o `SKILL.md` antes da Fase 3 |
 | 8 | **Bugs que eu não tinha visto.** A skill achou um crash que escapou da minha análise manual: no P2, `"card": 4111` (número em vez de string) derruba o processo inteiro (`cc.startsWith is not a function`) | Classificado como AP-14 elevado para HIGH, e corrigido na Fase 3 (agora retorna 400) |
+| 9 | **Exclusão de registro referenciado (3º feedback da correção).** O relatório do P1 marcava AP-10 como HIGH e pedia para "tratar as referências antes do delete", mas a Fase 3 manteve `DELETE FROM produtos WHERE id = ?`: os itens de pedido ficavam órfãos e o histórico mostrava `"Desconhecido"`. A Recommendation era vaga demais para ser verificada, e o P1 tinha sido gerado antes da regra 4 (relatório obrigatório na Fase 3) | **(a)** T-11B no playbook: para cada rota de exclusão de tabela referenciada, uma estratégia explícita, sendo **soft delete** via flag de atividade existente (`ativo`, `active`, `status`), **409** enquanto referenciado quando não há flag, ou **cascade** só para dependentes sem valor histórico. Histórico (itens de pedido, pagamentos, matrículas) nunca é apagado em cascata. **(b)** AP-10 ganhou o sinal "placeholder para pai ausente" (`if prod else "Desconhecido"`, `\|\| 'Unknown'`) e passou a exigir `DELETE /path → estratégia` na Recommendation; "tratar referências" sozinho não vale. **(c)** A Fase 3 e o protocolo de validação executam o teste T-11B: referenciar o registro, excluí-lo e ler o histórico. Rodei a skill de novo no **P1** (`DELETE /produtos/<id>` → soft delete via `ativo`) e também no **P2**, que tinha o mesmo problema pelo outro lado: o cascade da 1ª execução apagava pagamentos, e o relatório financeiro tinha o fallback `'Unknown'`. Agora o P2 responde 409 enquanto o aluno tem matrícula |
 
 ---
 
@@ -212,8 +213,8 @@ O **playbook** tem 17 transformações (T-01 a T-17), todas com código **antes/
 
 | Projeto | CRITICAL | HIGH | MEDIUM | LOW | Total | APIs deprecated | Relatório |
 |---|---|---|---|---|---|---|---|
-| 1 — code-smells-project | 6 | 5 | 6 | 5 | **22** | nenhuma (verificado com `python -W default`) | [audit-project-1.md](reports/audit-project-1.md) |
-| 2 — ecommerce-api-legacy | 5 | 6 | 5 | 4 | **20** | driver sqlite3 só com callbacks; `.verbose()` em produção | [audit-project-2.md](reports/audit-project-2.md) |
+| 1 — code-smells-project | 6 | 5 | 5 | 5 | **21** | nenhuma (verificado com `python -W default`) | [audit-project-1.md](reports/audit-project-1.md) |
+| 2 — ecommerce-api-legacy | 5 | 6 | 4 | 4 | **19** | driver sqlite3 só com callbacks; `.verbose()` em produção | [audit-project-2.md](reports/audit-project-2.md) |
 | 3 — task-manager-api | 4 | 3 | 6 | 5 | **18** | `Query.get()` (16×), `datetime.utcnow()` (20+×) | [audit-project-3.md](reports/audit-project-3.md) |
 
 **Cobertura da análise manual**: todos os problemas da seção A aparecem nos relatórios da skill (14/14 no P1, 12/12 no P2, 13/13 no P3), bem acima do mínimo de 5 por projeto. A skill ainda achou problemas extras, como o crash do P2 com cartão numérico, o oversell por quantidade negativa no P1 e a ausência de devolução de estoque no cancelamento.
@@ -231,9 +232,9 @@ database.py   (conn global)   ├── config/settings.py        # env vars (.e
                               ├── models/      database · produto · usuario · pedido · relatorio · admin
                               ├── controllers/ errors · validators · produto · usuario · pedido · relatorio · sistema · admin
                               ├── views/       produto · usuario · pedido · relatorio · sistema · admin (Blueprints)
-                              ├── services/    notification_service · password_hasher
-                              └── middlewares/ error_handler · auth (X-Admin-Token)
-4 arquivos · ~780 linhas      34 arquivos · ~1.190 linhas
+                              ├── services/    notification_service · password_hasher · token_service
+                              └── middlewares/ error_handler · auth (Bearer + papel admin)
+4 arquivos · ~780 linhas      34 arquivos · ~1.080 linhas
 ```
 
 **Projeto 2 — ecommerce-api-legacy** (Monolithic → MVC)
@@ -248,7 +249,7 @@ src/utils.js (config+cache    src/models/      database (promisified + transaç�
                               src/views/       checkoutView · financialReportView
                               src/services/    paymentGateway · passwordHasher (scrypt) · logger
                               src/middlewares/ errorHandler · asyncHandler · adminAuth
-3 arquivos · ~180 linhas      26 arquivos · ~660 linhas
+3 arquivos · ~180 linhas      26 arquivos · ~640 linhas
 ```
 
 **Projeto 3 — task-manager-api** (Partially layered → MVC)
@@ -274,8 +275,8 @@ Além da validação que a própria skill faz, rodei meu próprio smoke test HTT
 
 | Projeto | Requisições | Iguais ao baseline | Mudanças intencionais (segurança) | Verificações novas | 5xx depois |
 |---|---|---|---|---|---|
-| 1 | 39 | 33 | 3: bypass de login por SQLi 200→**401**; `D'Agua` 500→**201**; `/admin/query` anônimo 200→**403** | 3 | **0** (antes: 1) |
-| 2 | 13 | 10 | relatório/delete exigem `X-Admin-Token` | 3 (incl. crash do cartão numérico → 400) | **0** |
+| 1 | 45 | 38 | 6: bypass de login por SQLi 200→**401**; `D'Agua` 500→**201**; `/admin/query` anônimo 200→**401**; `/health` sem segredos; histórico de pedidos após excluir um produto vendido mostra o nome real em vez de `"Desconhecido"` (soft delete, T-11B) | 1 | **0** (antes: 1) |
+| 2 | 11 | 5 | 6: relatório/delete exigem `X-Admin-Token`; crash do cartão numérico → 400; `DELETE` de usuário com matrícula → **409** e o relatório mantém o aluno (antes: `"Unknown"`); id inexistente → 404 | — | **0** (antes: queda do processo) |
 | 3 | 58 | 41 | 17: matriz de autorização (criação de admin, troca de `role`/`active` e `DELETE` de usuário → só admin; troca de `password`/`email` → só o dono ou admin; **401** anônimo / **403** sem permissão) e a cadeia de account takeover do admin bloqueada | — | **0** |
 
 Trecho do log de boot do projeto 3 refatorado, rodando com `-W default` e **sem nenhum `DeprecationWarning`/`LegacyAPIWarning`**, que antes apareciam:
@@ -297,9 +298,8 @@ Log do projeto 2: o cartão aparece mascarado e a chave do gateway não aparece 
 
 ```
 INFO LMS API rodando na porta 3000
-INFO Processando pagamento de 497 no cartão ****4444
-INFO Checkout concluído: curso=2 usuario=2 matricula=2
-INFO Usuário 1 removido com matrículas e pagamentos
+INFO Pagamento aprovado para cartão ****4444 (valor 497)
+INFO Checkout concluído: curso Docker, usuário 2, matrícula 2
 ```
 
 ### Checklist de validação
@@ -315,7 +315,7 @@ INFO Usuário 1 removido com matrículas e pagamentos
 | Relatório segue o template | ✅ | ✅ | ✅ |
 | Cada finding tem arquivo e linhas exatos | ✅ | ✅ | ✅ |
 | Ordenado CRITICAL → LOW | ✅ | ✅ | ✅ |
-| Mínimo de 5 findings | ✅ 22 | ✅ 20 | ✅ 18 |
+| Mínimo de 5 findings | ✅ 21 | ✅ 19 | ✅ 18 |
 | APIs deprecated (se aplicável) | ✅ verificado; nenhuma | ✅ 2 itens | ✅ 2 APIs, todas as ocorrências |
 | Pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
 | **Fase 3 — Refatoração** | | | |
@@ -333,8 +333,8 @@ INFO Usuário 1 removido com matrículas e pagamentos
 
 ### Como a skill se comportou em cada stack
 
-- **Projeto 1 (Flask, pseudo-MVC):** a skill não se deixou enganar pelos nomes `models.py`/`controllers.py`. Classificou o projeto como *Pseudo-layered* porque `controllers.py` eram views Flask e `models.py` continha regras. Fez a divisão completa em 34 arquivos e corrigiu a injeção sem mudar nenhum envelope de resposta.
-- **Projeto 2 (Express, monolito):** aplicou os itens específicos de Node: AP-11 (callback hell → `async/await` sobre um wrapper promisificado) e transações serializadas, já que o sqlite3 compartilha uma única conexão. Manteve o formato de erro em **texto puro** do legado, conforme a regra "preserve o envelope existente", em vez de impor JSON.
+- **Projeto 1 (Flask, pseudo-MVC):** a skill não se deixou enganar pelos nomes `models.py`/`controllers.py`. Classificou o projeto como *Pseudo-layered* porque `controllers.py` eram views Flask e `models.py` continha regras. Fez a divisão completa em 34 arquivos e corrigiu a injeção sem mudar nenhum envelope de resposta. Na 2ª execução (após o 3º feedback), o AP-10 passou a nomear a estratégia de exclusão: `DELETE /produtos/<id>` virou soft delete via a coluna `ativo` que já existia, e o histórico de pedidos deixou de mostrar `"Desconhecido"`.
+- **Projeto 2 (Express, monolito):** aplicou os itens específicos de Node: AP-11 (callback hell → `async/await` sobre um wrapper promisificado) e transações serializadas, já que o sqlite3 compartilha uma única conexão. Manteve o formato de erro em **texto puro** do legado, conforme a regra "preserve o envelope existente", em vez de impor JSON. Na 2ª execução, como `users` não tem coluna de atividade, a skill escolheu **409 enquanto referenciado** para `DELETE /api/users/:id` em vez do cascade da 1ª execução, que apagava pagamentos.
 - **Projeto 3 (Flask, parcialmente organizado):** reconheceu a organização existente (*Partially layered*) e criou o que faltava: a **camada de controllers**, config, middlewares e composition root. Também consolidou `utils/helpers.py` (meio morto) em `validators.py`. Foi o projeto em que a skill mais precisou ponderar segurança × contrato. Depois de cada feedback da correção, foi re-executado do zero a partir do código legado. Na 3ª execução, a matriz de autorização cobre 4 operações guardadas (criação de admin/manager, `role`/`active`, `password`/`email` só pelo dono ou admin, `DELETE`), e a tentativa de sequestrar a conta do admin falha. O CRUD de tasks/categorias e a troca só de `name` continuaram públicos, como o relatório especifica.
 - **Ponto comum:** nos 3 casos a skill subiu o app original para tirar um baseline antes de tocar no código, e se recusou a declarar ✓ sem ter observado o resultado.
 
@@ -387,10 +387,14 @@ claude -p -c "y" --permission-mode acceptEdits --allowedTools ...
 
 ```bash
 # Projeto 1 — http://localhost:5000
-cd code-smells-project && ADMIN_TOKEN=troque-me .venv/bin/python app.py
+cd code-smells-project && .venv/bin/python app.py
 curl -s localhost:5000/health
 curl -s localhost:5000/produtos | head -c 200
-curl -s -X POST localhost:5000/login -H 'Content-Type: application/json' -d '{"email":"admin@loja.com","senha":"admin123"}'
+TOKEN=$(curl -s -X POST localhost:5000/login -H 'Content-Type: application/json' -d '{"email":"admin@loja.com","senha":"admin123"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -s -X POST localhost:5000/admin/query -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"sql":"SELECT COUNT(*) AS n FROM produtos"}'
+curl -s -X POST localhost:5000/pedidos -H 'Content-Type: application/json' -d '{"usuario_id":2,"itens":[{"produto_id":1,"quantidade":1}]}'
+curl -s -X DELETE localhost:5000/produtos/1                       # → 200 (soft delete: ativo = 0)
+curl -s localhost:5000/pedidos | grep -o '"produto_nome":"[^"]*"'   # → "Notebook Gamer", nunca "Desconhecido"
 curl -s -X POST localhost:5000/login -H 'Content-Type: application/json' -d "{\"email\":\"' OR 1=1 --\",\"senha\":\"x\"}"   # → 401
 
 # Projeto 2 — http://localhost:3000 (exemplos também em api.http)
@@ -414,5 +418,6 @@ Variáveis de ambiente de cada projeto (todas opcionais em desenvolvimento) est�
 O que conferir:
 1. o servidor sobe sem traceback;
 2. as rotas listadas na seção *Endpoint contract* de cada relatório respondem com os mesmos status do original (ver [`reports/validation/`](reports/validation/));
-3. os probes de segurança agora falham: injeção → 401/0 resultados, admin sem token → 403, nenhum campo de senha nas respostas;
-4. no P3, cada operação guardada segue a matriz anônimo → 401 / sem permissão → 403 / admin (e o dono, na troca de senha/e-mail) → sucesso (ver [`reports/validation/project-3.md`](reports/validation/project-3.md)).
+3. os probes de segurança agora falham: injeção → 401/0 resultados, admin sem credencial → 401 (P1, P3) ou 403 (P2, token estático), nenhum campo de senha nas respostas;
+4. exclusão de registro referenciado: no P1 o produto vendido sai do catálogo mas o histórico de pedidos mantém o nome; no P2 `DELETE /api/users/:id` de um aluno com matrícula → 409;
+5. no P3, cada operação guardada segue a matriz anônimo → 401 / sem permissão → 403 / admin (e o dono, na troca de senha/e-mail) → sucesso (ver [`reports/validation/project-3.md`](reports/validation/project-3.md)).

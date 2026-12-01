@@ -1,16 +1,16 @@
 const express = require('express');
-const asyncHandler = require('../middlewares/asyncHandler');
-const { presentFinancialReport } = require('../views/financialReportView');
+const { asyncHandler } = require('../middlewares/asyncHandler');
+const { financialReport } = require('../views/financialReportView');
 
-function buildAdminRoutes(financialReportController, requireAdmin) {
+function adminRoutes({ financialReportController, requireAdmin }) {
     const router = express.Router();
 
     router.get('/admin/financial-report', requireAdmin, asyncHandler(async (req, res) => {
-        const report = await financialReportController.build();
-        res.json(presentFinancialReport(report));
+        const rows = await financialReportController.getReportRows();
+        res.json(financialReport(rows));
     }));
 
     return router;
 }
 
-module.exports = { buildAdminRoutes };
+module.exports = { adminRoutes };

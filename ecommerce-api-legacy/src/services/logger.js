@@ -1,20 +1,19 @@
-const LEVELS = Object.freeze({ error: 0, warn: 1, info: 2, debug: 3 });
+const LEVELS = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 
-// Logger mínimo com níveis, sem dependências externas.
-function createLogger(level = 'info') {
-    const maxLevel = LEVELS[level] ?? LEVELS.info;
+function createLogger({ level = 'info' } = {}) {
+    const threshold = LEVELS[level] ?? LEVELS.info;
 
-    const write = (lvl, message) => {
-        if (LEVELS[lvl] > maxLevel) return;
-        const stream = lvl === 'error' ? process.stderr : process.stdout;
-        stream.write(`${new Date().toISOString()} ${lvl.toUpperCase()} ${message}\n`);
+    const write = (name, stream) => (message, meta) => {
+        if (LEVELS[name] < threshold) return;
+        const line = `${new Date().toISOString()} ${name.toUpperCase()} ${message}`;
+        stream(meta ? `${line} ${meta instanceof Error ? meta.stack : JSON.stringify(meta)}` : line);
     };
 
     return {
-        error: (message) => write('error', message),
-        warn: (message) => write('warn', message),
-        info: (message) => write('info', message),
-        debug: (message) => write('debug', message),
+        debug: write('debug', console.debug),
+        info: write('info', console.info),
+        warn: write('warn', console.warn),
+        error: write('error', console.error),
     };
 }
 

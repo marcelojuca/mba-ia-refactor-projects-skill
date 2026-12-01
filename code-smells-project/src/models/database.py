@@ -1,12 +1,6 @@
-"""Ciclo de vida da conexão SQLite, schema e dados iniciais.
-
-Cada thread (requisição) recebe sua própria conexão, fechada pela composition root
-ao final da requisição — não há conexão global compartilhada.
-"""
 import sqlite3
-import threading
-from contextlib import contextmanager
-from typing import Callable, Iterator
+
+from flask import g
 
 SCHEMA = (
     """
@@ -34,7 +28,7 @@ SCHEMA = (
     """
     CREATE TABLE IF NOT EXISTS pedidos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        usuario_id INTEGER,
+        usuario_id INTEGER REFERENCES usuarios(id),
         status TEXT DEFAULT 'pendente',
         total REAL,
         criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -43,15 +37,15 @@ SCHEMA = (
     """
     CREATE TABLE IF NOT EXISTS itens_pedido (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        pedido_id INTEGER,
-        produto_id INTEGER,
+        pedido_id INTEGER REFERENCES pedidos(id),
+        produto_id INTEGER REFERENCES produtos(id),
         quantidade INTEGER,
         preco_unitario REAL
     )
     """,
 )
 
-PRODUTOS_INICIAIS = (
+PRODUTOS_SEED = (
     ("Notebook Gamer", "Notebook potente para jogos", 5999.99, 10, "informatica"),
     ("Mouse Wireless", "Mouse sem fio ergonômico", 89.90, 50, "informatica"),
     ("Teclado Mecânico", "Teclado mecânico RGB", 299.90, 30, "informatica"),
@@ -64,8 +58,8 @@ PRODUTOS_INICIAIS = (
     ("Camiseta Dev", "Camiseta estampa código", 59.90, 100, "vestuario"),
 )
 
-# (nome, email, senha em texto puro apenas para gerar o hash no seed, tipo)
-USUARIOS_INICIAIS = (
+# Demo accounts (seed data). Passwords are hashed before being stored.
+USUARIOS_SEED = (
     ("Admin", "admin@loja.com", "admin123", "admin"),
     ("João Silva", "joao@email.com", "123456", "cliente"),
     ("Maria Santos", "maria@email.com", "senha123", "cliente"),
@@ -73,53 +67,55 @@ USUARIOS_INICIAIS = (
 
 
 class Database:
-    def __init__(self, path: str):
-        self.path = path
-        self._local = threading.local()
+    """SQLite connection lifecycle: one connection per request, closed on teardown."""
 
-    def _connect(self) -> sqlite3.Connection:
+    def __init__(self, path):
+        self.path = path
+
+    def _open(self):
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
-    def connection(self) -> sqlite3.Connection:
-        conn = getattr(self._local, "conn", None)
-        if conn is None:
-            conn = self._connect()
-            self._local.conn = conn
+    def connection(self):
+        if "db" not in g:
+            g.db = self._open()
+        return g.db
+
+    def connect_readonly(self):
+        conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
         return conn
 
-    def close(self) -> None:
-        conn = getattr(self._local, "conn", None)
+    def close(self, _exc=None):
+        conn = g.pop("db", None)
         if conn is not None:
             conn.close()
-            self._local.conn = None
 
-    @contextmanager
-    def read_only_connection(self) -> Iterator[sqlite3.Connection]:
-        conn = self._connect()
+    def init_app(self, app):
+        app.teardown_appcontext(self.close)
+
+    def init_schema(self, hash_password):
+        conn = self._open()
         try:
-            conn.execute("PRAGMA query_only = ON")
-            yield conn
+            with conn:
+                for ddl in SCHEMA:
+                    conn.execute(ddl)
+            if conn.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0:
+                self._seed(conn, hash_password)
         finally:
             conn.close()
 
-    def init_schema(self) -> None:
-        conn = self.connection()
-        with conn:
-            for ddl in SCHEMA:
-                conn.execute(ddl)
-
-    def seed(self, hash_password: Callable[[str], str]) -> None:
-        conn = self.connection()
-        if conn.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] > 0:
-            return
+    @staticmethod
+    def _seed(conn, hash_password):
         with conn:
             conn.executemany(
                 "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
-                PRODUTOS_INICIAIS,
+                PRODUTOS_SEED,
             )
             conn.executemany(
                 "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
-                [(nome, email, hash_password(senha), tipo) for nome, email, senha, tipo in USUARIOS_INICIAIS],
+                [(nome, email, hash_password(senha), tipo) for nome, email, senha, tipo in USUARIOS_SEED],
             )

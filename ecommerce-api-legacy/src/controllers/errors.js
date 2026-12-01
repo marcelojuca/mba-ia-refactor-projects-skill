@@ -1,33 +1,25 @@
 class AppError extends Error {
-    constructor(message, statusCode = 400) {
+    constructor(message, status) {
         super(message);
         this.name = this.constructor.name;
-        this.statusCode = statusCode;
+        this.status = status;
     }
 }
 
-class ValidationError extends AppError {
-    constructor(message = 'Bad Request') {
-        super(message, 400);
-    }
-}
-
-class PaymentDeniedError extends AppError {
-    constructor(message = 'Pagamento recusado') {
-        super(message, 400);
-    }
+class BadRequestError extends AppError {
+    constructor(message = 'Bad Request') { super(message, 400); }
 }
 
 class ForbiddenError extends AppError {
-    constructor(message = 'Acesso negado') {
-        super(message, 403);
-    }
+    constructor(message = 'Acesso negado') { super(message, 403); }
 }
 
 class NotFoundError extends AppError {
-    constructor(message = 'Não encontrado') {
-        super(message, 404);
-    }
+    constructor(message = 'Não encontrado') { super(message, 404); }
 }
 
-module.exports = { AppError, ValidationError, PaymentDeniedError, ForbiddenError, NotFoundError };
+class ConflictError extends AppError {
+    constructor(message) { super(message, 409); }
+}
+
+module.exports = { AppError, BadRequestError, ForbiddenError, NotFoundError, ConflictError };

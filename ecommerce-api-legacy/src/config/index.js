@@ -1,13 +1,15 @@
-// Configuração lida exclusivamente de variáveis de ambiente.
-// Apenas valores seguros para desenvolvimento têm default (porta, banco em memória).
+const DEFAULT_PORT = 3000;
+
 function loadConfig(env = process.env) {
+    const port = Number.parseInt(env.PORT, 10);
     return Object.freeze({
-        nodeEnv: env.NODE_ENV || 'development',
-        port: Number(env.PORT || 3000),
-        dbPath: env.DB_PATH || ':memory:',
-        paymentGatewayKey: env.PAYMENT_GATEWAY_KEY || '',
-        adminToken: env.ADMIN_TOKEN || '',
+        port: Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT,
+        isDevelopment: env.NODE_ENV === 'development',
         logLevel: env.LOG_LEVEL || 'info',
+        databaseFile: env.DATABASE_FILE || ':memory:',
+        paymentGatewayKey: env.PAYMENT_GATEWAY_KEY || '',
+        // Admin endpoints stay locked (403) while ADMIN_TOKEN is not configured.
+        adminToken: env.ADMIN_TOKEN || '',
     });
 }
 

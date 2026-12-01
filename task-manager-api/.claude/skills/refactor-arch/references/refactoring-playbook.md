@@ -14,7 +14,7 @@ Concrete transformations, each with **before/after** code. Python and JavaScript
 | T-08 | Eliminate N+1 queries | AP-13 |
 | T-09 | Secure password hashing (with transparent legacy upgrade) | AP-05 |
 | T-10 | Remove sensitive data from responses and logs | AP-06 |
-| T-11 | Transactions and referential integrity | AP-10 |
+| T-11 | Transactions and referential integrity (T-11B: deleting a referenced record → soft delete / 409 / cascade) | AP-10 |
 | T-12 | Callback hell → async/await | AP-11 |
 | T-13 | Replace deprecated APIs | AP-17 |
 | T-14 | Centralized input validation | AP-14 |
@@ -429,7 +429,67 @@ with conn:  # sqlite3: commits on success, rolls back on exception
 await db.run('BEGIN');
 try { /* inserts */ await db.run('COMMIT'); } catch (e) { await db.run('ROLLBACK'); throw e; }
 ```
-Deleting a parent: delete/cascade children inside the same transaction (or declare `FOREIGN KEY ... ON DELETE CASCADE` and enable `PRAGMA foreign_keys = ON`).
+### T-11B Deleting a record that other rows reference
+
+A plain `DELETE` of a parent row is only correct when nothing references it. Before writing the AP-10 Recommendation (Phase 2), list **every delete route** and, for each one, the tables that point at that row (`<parent>_id` columns, ORM relationships, joins in read queries). Then choose **one strategy per route** with this table and write it into the Recommendation as `DELETE /path → <strategy>`:
+
+| The referencing rows are… | Strategy | Example |
+|---|---|---|
+| **History / business records** that must stay readable (order items, payments, invoices, enrollments, audit logs) | **Soft delete** when the table already has an activity flag (`ativo`, `active`, `enabled`, `status`, `deleted_at`): `UPDATE … SET ativo = 0`. With no such flag: **409 Conflict** while referenced, hard `DELETE` only when nothing references the row | `DELETE /produtos/<id>` while `itens_pedido` points at the product |
+| **Owned dependents** with no meaning without the parent (a user's sessions, a draft's lines) | Delete the children and the parent in **one transaction** (or `FOREIGN KEY … ON DELETE CASCADE` with `PRAGMA foreign_keys = ON`) | `DELETE /carrinhos/<id>` with its items |
+| **Optional links** (nullable FK, e.g. a task's category) | Set the FK to `NULL` in the same transaction, then delete | `DELETE /categories/<id>` |
+
+Never cascade-delete history to make a delete "work": it erases sales/financial data and silently changes every report.
+
+**Before (Python) — product referenced by order items:**
+```python
+def deletar_produto(id):
+    cursor.execute("DELETE FROM produtos WHERE id = " + str(id))   # order items now point at nothing
+    db.commit()
+
+# …and every history read papers over the orphan:
+"produto_nome": prod["nome"] if prod else "Desconhecido",
+```
+**After (soft delete via the existing `ativo` column):**
+```python
+# models/produto_model.py
+def desativar(self, produto_id):
+    with self.conn:  # one transaction
+        return self.conn.execute(
+            "UPDATE produtos SET ativo = 0 WHERE id = ? AND ativo = 1", (produto_id,)
+        ).rowcount  # 0 → not found / already deleted
+
+def listar(self):                     # catalog reads hide deleted rows
+    return self.conn.execute("SELECT * FROM produtos WHERE ativo = 1").fetchall()
+
+def buscar_ativo(self, produto_id):   # GET /produtos/<id>, order creation
+    return self.conn.execute("SELECT * FROM produtos WHERE id = ? AND ativo = 1", (produto_id,)).fetchone()
+
+# models/pedido_model.py — history reads ignore the flag, so the name is always there
+SELECT ip.*, p.nome AS produto_nome
+FROM itens_pedido ip JOIN produtos p ON p.id = ip.produto_id
+WHERE ip.pedido_id IN (...)
+
+# controllers/produto_controller.py
+def deletar(self, produto_id):
+    if self.produtos.desativar(produto_id) == 0:
+        raise NotFoundError("Produto não encontrado")
+    return {"mensagem": "Produto deletado com sucesso"}   # same happy-path status/body as before
+```
+**After (no flag → refuse while referenced):**
+```js
+// controller
+if (await enrollments.countByUser(id) > 0)
+  throw new ConflictError('Usuário possui matrículas/pagamentos; não pode ser removido');  // → 409
+await users.delete(id);
+```
+Rules for the soft-delete variant:
+- The delete route keeps its original happy-path status and body. Deleting an unknown **or already deleted** id answers 404.
+- **Catalog reads** (list, search, get-by-id) and **new writes** (creating an order, adding to a cart) treat a soft-deleted row as missing.
+- **History reads** (orders, payments, reports) still join the row, so they never show a placeholder such as `"Desconhecido"`, `"Unknown"` or `null`. Remove the placeholder fallback once the join can no longer miss.
+- List as intentional behavior changes in Phase 3: the row stays in the database, and catalog reads now hide rows with the flag off.
+
+Validation (Phase 3): create an order with product X, `DELETE` X, then (1) `GET` the orders: the item still shows X's real name; (2) the catalog list no longer contains X and `GET /produtos/X` is 404; (3) a new order with X is rejected; (4) a second `DELETE` of X is 404. For the 409 variant: delete a referenced row → 409 and the row is still there; delete an unreferenced row → original success status.
 
 ---
 

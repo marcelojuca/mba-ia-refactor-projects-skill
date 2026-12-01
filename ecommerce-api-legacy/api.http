@@ -25,10 +25,10 @@ Content-Type: application/json
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo (requer ADMIN_TOKEN)
+### Relatório financeiro administrativo (requer X-Admin-Token)
 GET {{baseUrl}}/api/admin/financial-report
 X-Admin-Token: {{adminToken}}
 
-### Deletar usuário (requer ADMIN_TOKEN; remove também matrículas e pagamentos)
+### Deletar usuário (requer X-Admin-Token; 409 se o usuário tiver matrículas)
 DELETE {{baseUrl}}/api/users/1
 X-Admin-Token: {{adminToken}}

@@ -1,9 +1,7 @@
 from flask import Blueprint, jsonify
 
-from ..controllers.relatorio_controller import RelatorioController
 
-
-def build_relatorio_routes(controller: RelatorioController) -> Blueprint:
+def build_relatorio_routes(controller):
     bp = Blueprint("relatorios", __name__)
 
     @bp.get("/relatorios/vendas")

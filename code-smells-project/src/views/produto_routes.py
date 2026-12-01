@@ -1,9 +1,7 @@
 from flask import Blueprint, jsonify, request
 
-from ..controllers.produto_controller import ProdutoController
 
-
-def build_produto_routes(controller: ProdutoController) -> Blueprint:
+def build_produto_routes(controller):
     bp = Blueprint("produtos", __name__)
 
     @bp.get("/produtos")
@@ -12,8 +10,12 @@ def build_produto_routes(controller: ProdutoController) -> Blueprint:
 
     @bp.get("/produtos/busca")
     def buscar_produtos():
-        args = request.args
-        resultados = controller.buscar(args.get("q", ""), args.get("categoria"), args.get("preco_min"), args.get("preco_max"))
+        resultados = controller.pesquisar(
+            termo=request.args.get("q", ""),
+            categoria=request.args.get("categoria"),
+            preco_min=request.args.get("preco_min"),
+            preco_max=request.args.get("preco_max"),
+        )
         return jsonify({"dados": resultados, "total": len(resultados), "sucesso": True}), 200
 
     @bp.get("/produtos/<int:produto_id>")

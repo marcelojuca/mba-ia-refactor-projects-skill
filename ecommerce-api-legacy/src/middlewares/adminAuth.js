@@ -1,17 +1,18 @@
 const crypto = require('crypto');
 const { ForbiddenError } = require('../controllers/errors');
 
-const ADMIN_TOKEN_HEADER = 'x-admin-token';
-
 const digest = (value) => crypto.createHash('sha256').update(value).digest();
 
-// Exige o header X-Admin-Token igual a ADMIN_TOKEN. Sem ADMIN_TOKEN configurado, as rotas ficam bloqueadas.
-function requireAdmin(adminToken) {
+/** Static admin token guard (`X-Admin-Token`). Locked when no token is configured. */
+function requireAdminToken(adminToken) {
+    const expected = adminToken ? digest(adminToken) : null;
     return (req, res, next) => {
-        const provided = req.get(ADMIN_TOKEN_HEADER) || '';
-        const authorized = adminToken !== '' && crypto.timingSafeEqual(digest(provided), digest(adminToken));
-        next(authorized ? undefined : new ForbiddenError());
+        const provided = req.get('X-Admin-Token') || '';
+        if (!expected || !crypto.timingSafeEqual(digest(provided), expected)) {
+            return next(new ForbiddenError('Acesso negado'));
+        }
+        return next();
     };
 }
 
-module.exports = { requireAdmin };
+module.exports = { requireAdminToken };

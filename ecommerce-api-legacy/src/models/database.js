@@ -1,104 +1,86 @@
 const sqlite3 = require('sqlite3');
 
 const SCHEMA = [
-    `CREATE TABLE IF NOT EXISTS users (
+    'PRAGMA foreign_keys = ON',
+    `CREATE TABLE users (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE,
         pass TEXT NOT NULL
     )`,
-    `CREATE TABLE IF NOT EXISTS courses (
+    `CREATE TABLE courses (
         id INTEGER PRIMARY KEY,
         title TEXT NOT NULL,
         price REAL NOT NULL,
         active INTEGER NOT NULL DEFAULT 1
     )`,
-    `CREATE TABLE IF NOT EXISTS enrollments (
+    `CREATE TABLE enrollments (
         id INTEGER PRIMARY KEY,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id),
         course_id INTEGER NOT NULL REFERENCES courses(id)
     )`,
-    `CREATE TABLE IF NOT EXISTS payments (
+    `CREATE TABLE payments (
         id INTEGER PRIMARY KEY,
-        enrollment_id INTEGER NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE,
+        enrollment_id INTEGER NOT NULL REFERENCES enrollments(id),
         amount REAL NOT NULL,
         status TEXT NOT NULL
     )`,
-    `CREATE TABLE IF NOT EXISTS audit_logs (
+    `CREATE TABLE audit_logs (
         id INTEGER PRIMARY KEY,
         action TEXT NOT NULL,
         created_at DATETIME NOT NULL
     )`,
 ];
 
-// Wrapper promisificado sobre o driver sqlite3 (callback API).
-class Database {
-    constructor(connection) {
-        this.connection = connection;
-        this.transactionQueue = Promise.resolve();
-    }
+/**
+ * Opens a SQLite connection and exposes a promise-based API.
+ * All transactions are serialized: the app shares one connection, so two
+ * interleaved BEGINs would otherwise mix their statements.
+ */
+function openDatabase({ filename = ':memory:', verbose = false } = {}) {
+    const driver = verbose ? sqlite3.verbose() : sqlite3;
+    const connection = new driver.Database(filename);
 
-    static open(path, { verbose = false } = {}) {
-        const driver = verbose ? sqlite3.verbose() : sqlite3;
-        return new Promise((resolve, reject) => {
-            const connection = new driver.Database(path, (err) => {
-                if (err) return reject(err);
-                resolve(new Database(connection));
-            });
+    const run = (sql, params = []) => new Promise((resolve, reject) => {
+        connection.run(sql, params, function onRun(err) {
+            if (err) reject(err);
+            else resolve({ lastID: this.lastID, changes: this.changes });
         });
-    }
+    });
+    const get = (sql, params = []) => new Promise((resolve, reject) => {
+        connection.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
+    });
+    const all = (sql, params = []) => new Promise((resolve, reject) => {
+        connection.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
+    });
+    const close = () => new Promise((resolve, reject) => {
+        connection.close((err) => (err ? reject(err) : resolve()));
+    });
 
-    run(sql, params = []) {
-        return new Promise((resolve, reject) => {
-            this.connection.run(sql, params, function onRun(err) {
-                if (err) return reject(err);
-                resolve({ lastID: this.lastID, changes: this.changes });
-            });
-        });
-    }
-
-    get(sql, params = []) {
-        return new Promise((resolve, reject) => {
-            this.connection.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
-        });
-    }
-
-    all(sql, params = []) {
-        return new Promise((resolve, reject) => {
-            this.connection.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
-        });
-    }
-
-    // Executa `work` dentro de BEGIN/COMMIT, com ROLLBACK em caso de erro.
-    // As transações são serializadas, pois todas compartilham a mesma conexão.
-    transaction(work) {
-        const result = this.transactionQueue.then(async () => {
-            await this.run('BEGIN IMMEDIATE');
+    let queue = Promise.resolve();
+    const transaction = (work) => {
+        const result = queue.then(async () => {
+            await run('BEGIN IMMEDIATE');
             try {
                 const value = await work();
-                await this.run('COMMIT');
+                await run('COMMIT');
                 return value;
             } catch (err) {
-                await this.run('ROLLBACK').catch(() => {});
+                await run('ROLLBACK').catch(() => {});
                 throw err;
             }
         });
-        this.transactionQueue = result.catch(() => {});
+        queue = result.catch(() => {});
         return result;
-    }
+    };
 
-    async initSchema() {
-        await this.run('PRAGMA foreign_keys = ON');
-        for (const statement of SCHEMA) {
-            await this.run(statement);
-        }
-    }
+    return { run, get, all, close, transaction };
+}
 
-    close() {
-        return new Promise((resolve, reject) => {
-            this.connection.close((err) => (err ? reject(err) : resolve()));
-        });
+async function createSchema(db) {
+    for (const statement of SCHEMA) {
+        await db.run(statement);
     }
 }
 
-module.exports = Database;
+module.exports = { openDatabase, createSchema };

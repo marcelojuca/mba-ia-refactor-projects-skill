@@ -1,45 +1,38 @@
-const { NotFoundError, PaymentDeniedError, ValidationError } = require('./errors');
-const { validateCheckoutInput } = require('./validators');
+const { BadRequestError, NotFoundError } = require('./errors');
+const { validateCheckout } = require('./validators');
 const { PaymentStatus } = require('../models/paymentModel');
 
 class CheckoutController {
-    constructor({ db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, logger }) {
-        Object.assign(this, { db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, logger });
+    constructor({ transaction, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, logger }) {
+        Object.assign(this, { transaction, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, logger });
     }
 
-    async checkout(rawInput) {
-        const input = validateCheckoutInput(rawInput);
+    async checkout(payload) {
+        const { name, email, password, courseId, cardNumber } = validateCheckout(payload);
 
-        const course = await this.courses.findActiveById(input.courseId);
+        const course = await this.courses.findActiveById(courseId);
         if (!course) throw new NotFoundError('Curso não encontrado');
-        // Falha cedo (antes de cobrar o cartão) quando um usuário novo não informa senha.
-        if (!input.password && !(await this.users.findByEmail(input.email))) throw new ValidationError();
 
-        const { approved } = await this.paymentGateway.authorize({ cardNumber: input.cardNumber, amount: course.price });
-        if (!approved) throw new PaymentDeniedError();
+        const { approved } = await this.paymentGateway.charge({ cardNumber, amount: course.price });
+        if (!approved) throw new BadRequestError('Pagamento recusado');
 
-        // Usuário, matrícula, pagamento e auditoria são gravados atomicamente.
-        const result = await this.db.transaction(async () => {
-            const userId = await this.findOrCreateUser(input);
-            const enrollmentId = await this.enrollments.create(userId, course.id);
-            await this.payments.create(enrollmentId, course.price, PaymentStatus.PAID);
-            await this.auditLogs.record(`Checkout curso ${course.id} por ${userId}`);
-            return { userId, enrollmentId };
+        // User (if new) + enrollment + payment + audit log are written atomically.
+        const { userId, enrollmentId } = await this.transaction(async () => {
+            const existing = await this.users.findByEmail(email);
+            const buyerId = existing ? existing.id : await this.users.create({
+                name,
+                email,
+                passwordHash: await this.passwordHasher.hash(password ?? this.passwordHasher.randomPassword()),
+            });
+            const newEnrollmentId = await this.enrollments.create({ userId: buyerId, courseId });
+            await this.payments.create({ enrollmentId: newEnrollmentId, amount: course.price, status: PaymentStatus.PAID });
+            await this.auditLogs.record(`Checkout curso ${courseId} por ${buyerId}`);
+            return { userId: buyerId, enrollmentId: newEnrollmentId };
         });
 
-        this.logger.info(`Checkout concluído: curso=${course.id} usuario=${result.userId} matricula=${result.enrollmentId}`);
-        return { enrollmentId: result.enrollmentId };
-    }
-
-    async findOrCreateUser({ name, email, password }) {
-        const existing = await this.users.findByEmail(email);
-        if (existing) return existing.id;
-
-        // Novo usuário precisa informar senha (o legado usava a senha padrão "123456").
-        if (!password) throw new ValidationError();
-        const passwordHash = await this.passwordHasher.hash(password);
-        return this.users.create({ name, email, passwordHash });
+        this.logger.info(`Checkout concluído: curso ${course.title}, usuário ${userId}, matrícula ${enrollmentId}`);
+        return { enrollmentId };
     }
 }
 
-module.exports = CheckoutController;
+module.exports = { CheckoutController };

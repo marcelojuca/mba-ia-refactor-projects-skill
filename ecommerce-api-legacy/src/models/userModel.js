@@ -3,6 +3,10 @@ class UserModel {
         this.db = db;
     }
 
+    findById(id) {
+        return this.db.get('SELECT id, name, email FROM users WHERE id = ?', [id]);
+    }
+
     findByEmail(email) {
         return this.db.get('SELECT id, name, email FROM users WHERE email = ?', [email]);
     }
@@ -15,11 +19,10 @@ class UserModel {
         return lastID;
     }
 
-    // Matrículas e pagamentos são removidos via ON DELETE CASCADE.
-    async deleteById(id) {
+    async delete(id) {
         const { changes } = await this.db.run('DELETE FROM users WHERE id = ?', [id]);
-        return changes > 0;
+        return changes;
     }
 }
 
-module.exports = UserModel;
+module.exports = { UserModel };

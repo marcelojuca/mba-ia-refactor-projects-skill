@@ -5,7 +5,7 @@ class PaymentModel {
         this.db = db;
     }
 
-    async create(enrollmentId, amount, status) {
+    async create({ enrollmentId, amount, status }) {
         const { lastID } = await this.db.run(
             'INSERT INTO payments (enrollment_id, amount, status) VALUES (?, ?, ?)',
             [enrollmentId, amount, status],

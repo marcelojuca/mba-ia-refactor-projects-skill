@@ -1,9 +1,7 @@
 from flask import Blueprint, jsonify, request
 
-from ..controllers.usuario_controller import UsuarioController
 
-
-def build_usuario_routes(controller: UsuarioController) -> Blueprint:
+def build_usuario_routes(controller):
     bp = Blueprint("usuarios", __name__)
 
     @bp.get("/usuarios")
@@ -21,7 +19,7 @@ def build_usuario_routes(controller: UsuarioController) -> Blueprint:
 
     @bp.post("/login")
     def login():
-        usuario = controller.autenticar(request.get_json(silent=True))
-        return jsonify({"dados": usuario, "sucesso": True, "mensagem": "Login OK"}), 200
+        usuario, token = controller.autenticar(request.get_json(silent=True))
+        return jsonify({"dados": usuario, "sucesso": True, "mensagem": "Login OK", "token": token}), 200
 
     return bp
