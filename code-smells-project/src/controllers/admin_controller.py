@@ -1,28 +1,32 @@
 import logging
+import re
 
-from ..models.admin_model import AdminModel, ConsultaInvalidaError
-from .errors import ValidationError
+from src.controllers.errors import ValidationError
+from src.models.admin_model import ConsultaInvalida
 
 logger = logging.getLogger(__name__)
 
+_SELECT = re.compile(r"^\s*select\b", re.IGNORECASE)
+
 
 class AdminController:
-    def __init__(self, admin: AdminModel):
+    def __init__(self, admin):
         self.admin = admin
 
-    def resetar_banco(self) -> None:
+    def resetar_banco(self):
         self.admin.resetar()
-        logger.warning("Banco de dados resetado via /admin/reset-db")
+        logger.warning("Banco de dados resetado")
 
-    def consultar(self, dados) -> list:
-        sql = (dados or {}).get("sql", "") if isinstance(dados, dict) else ""
-        if not isinstance(sql, str) or not sql.strip():
+    def executar_consulta(self, dados):
+        dados = dados if isinstance(dados, dict) else {}
+        sql = dados.get("sql", "")
+        if not sql or not isinstance(sql, str):
             raise ValidationError("Query não informada")
         sql = sql.strip().rstrip(";").strip()
-        if not sql.upper().startswith("SELECT") or ";" in sql:
-            raise ValidationError("Apenas uma única consulta SELECT é permitida")
+        if ";" in sql or not _SELECT.match(sql):
+            raise ValidationError("Apenas um único SELECT somente-leitura é permitido")
         try:
             return self.admin.consultar_somente_leitura(sql)
-        except ConsultaInvalidaError as erro:
-            logger.info("Consulta admin rejeitada: %s", erro)
-            raise ValidationError("Consulta inválida") from None
+        except ConsultaInvalida as exc:
+            logger.warning("Consulta administrativa inválida: %s", exc)
+            raise ValidationError("Query inválida") from None

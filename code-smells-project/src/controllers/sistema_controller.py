@@ -1,40 +1,28 @@
-from ..models.pedido_model import PedidoModel
-from ..models.produto_model import ProdutoModel
-from ..models.usuario_model import UsuarioModel
+VERSAO_API = "1.0.0"
+
+ENDPOINTS = {
+    "produtos": "/produtos",
+    "usuarios": "/usuarios",
+    "pedidos": "/pedidos",
+    "login": "/login",
+    "relatorios": "/relatorios/vendas",
+    "health": "/health",
+}
 
 
 class SistemaController:
-    def __init__(self, produtos: ProdutoModel, usuarios: UsuarioModel, pedidos: PedidoModel,
-                 versao: str, ambiente: str):
-        self.produtos = produtos
-        self.usuarios = usuarios
-        self.pedidos = pedidos
-        self.versao = versao
+    def __init__(self, relatorios, ambiente):
+        self.relatorios = relatorios
         self.ambiente = ambiente
 
-    def info(self) -> dict:
-        return {
-            "mensagem": "Bem-vindo à API da Loja",
-            "versao": self.versao,
-            "endpoints": {
-                "produtos": "/produtos",
-                "usuarios": "/usuarios",
-                "pedidos": "/pedidos",
-                "login": "/login",
-                "relatorios": "/relatorios/vendas",
-                "health": "/health",
-            },
-        }
+    def indice(self):
+        return {"mensagem": "Bem-vindo à API da Loja", "versao": VERSAO_API, "endpoints": ENDPOINTS}
 
-    def health(self) -> dict:
+    def health(self):
         return {
             "status": "ok",
             "database": "connected",
-            "counts": {
-                "produtos": self.produtos.contar(),
-                "usuarios": self.usuarios.contar(),
-                "pedidos": self.pedidos.contar(),
-            },
-            "versao": self.versao,
+            "counts": self.relatorios.contagens(),
+            "versao": VERSAO_API,
             "ambiente": self.ambiente,
         }

@@ -1,16 +1,13 @@
-"""Configuração da aplicação lida de variáveis de ambiente (sem segredos literais)."""
 import logging
 import os
 import secrets
 from dataclasses import dataclass
 
-API_VERSION = "1.0.0"
-
 logger = logging.getLogger(__name__)
 
 
-def _bool(name: str, default: bool = False) -> bool:
-    return os.environ.get(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
+def _bool(name, default=False):
+    return os.environ.get(name, str(default)).lower() in ("1", "true", "yes")
 
 
 @dataclass(frozen=True)
@@ -20,24 +17,23 @@ class Settings:
     host: str
     port: int
     database_path: str
-    environment: str
+    token_max_age: int
     cors_origins: str
-    admin_token: str
+    ambiente: str
 
 
 def load_settings() -> Settings:
-    secret_key = os.environ.get("SECRET_KEY", "")
+    secret_key = os.environ.get("SECRET_KEY")
     if not secret_key:
         secret_key = secrets.token_hex(32)
-        logger.warning("SECRET_KEY não definida; usando chave aleatória efêmera")
-
+        logger.warning("SECRET_KEY not set; using a random ephemeral key (tokens expire on restart)")
     return Settings(
         secret_key=secret_key,
         debug=_bool("FLASK_DEBUG", False),
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "5000")),
         database_path=os.environ.get("DATABASE_PATH", "loja.db"),
-        environment=os.environ.get("APP_ENV", "desenvolvimento"),
+        token_max_age=int(os.environ.get("TOKEN_MAX_AGE", "3600")),
         cors_origins=os.environ.get("CORS_ORIGINS", "*"),
-        admin_token=os.environ.get("ADMIN_TOKEN", ""),
+        ambiente=os.environ.get("APP_ENV", "producao"),
     )

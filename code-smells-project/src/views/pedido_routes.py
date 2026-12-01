@@ -1,9 +1,7 @@
 from flask import Blueprint, jsonify, request
 
-from ..controllers.pedido_controller import PedidoController
 
-
-def build_pedido_routes(controller: PedidoController) -> Blueprint:
+def build_pedido_routes(controller):
     bp = Blueprint("pedidos", __name__)
 
     @bp.post("/pedidos")

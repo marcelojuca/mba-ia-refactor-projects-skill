@@ -1,14 +1,12 @@
 from flask import Blueprint, jsonify
 
-from ..controllers.sistema_controller import SistemaController
 
-
-def build_sistema_routes(controller: SistemaController) -> Blueprint:
+def build_sistema_routes(controller):
     bp = Blueprint("sistema", __name__)
 
     @bp.get("/")
     def index():
-        return jsonify(controller.info())
+        return jsonify(controller.indice())
 
     @bp.get("/health")
     def health_check():
