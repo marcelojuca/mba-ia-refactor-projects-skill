@@ -117,8 +117,9 @@ Raise or lower a finding by **one** level only with a written reason in the find
   - Early `return` in the middle of a write sequence leaving partial data
   - Deleting a parent row without handling children (`DELETE FROM users` while `enrollments`/`payments` reference it), no `FOREIGN KEY` / cascade
   - Read-then-write stock check without locking (oversell)
+  - A placeholder for a missing parent in a read (`prod["nome"] if prod else "Desconhecido"`, `|| 'Unknown'`, `?? null`): the code already expects orphans because a delete route creates them
 - **Why:** partial writes and orphan rows corrupt data; reports become wrong.
-- **Fix:** T-11.
+- **Fix:** T-11. For every delete route of a referenced table, the Recommendation names the T-11B strategy, written as `DELETE /path → soft delete via <flag>` / `→ 409 while referenced` / `→ cascade in one transaction`. "Handle references before deleting" alone is not a Recommendation: Phase 3 cannot verify it.
 
 ### AP-11 Callback hell / pyramid of doom (async control flow)
 - **Signals:** (JS) 3+ nested callbacks `(err, x) => { ... db.get(..., (err, y) => {` ; manual counters to know when parallel callbacks finish (`pending--; if (pending === 0) res.json(...)`); errors ignored in inner callbacks (`(err) => {` with no `if (err)`).
